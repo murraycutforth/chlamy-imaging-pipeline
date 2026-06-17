@@ -17,7 +17,10 @@ import logging
 import numpy as np
 import pandas as pd
 
-from chlamy_impi.database_creation.constants import get_possible_frame_numbers
+from chlamy_impi.database_creation.constants import (
+    PLATE_RELABEL_OVERRIDES,
+    get_possible_frame_numbers,
+)
 from chlamy_impi.database_creation.construct_contamination_df import construct_contamination_dataframe
 from chlamy_impi.database_creation.construct_identity_df import construct_identity_dataframe
 from chlamy_impi.database_creation.shared import (
@@ -43,6 +46,12 @@ from chlamy_impi.paths import (
 logger = logging.getLogger(__name__)
 
 DEV_MODE = False
+
+# A dropped well whose max mask area (across measurements) is at least this many
+# pixels almost certainly contained real algae, so dropping it for lack of an
+# identity entry points to a gap in the identity spreadsheet (e.g. plate 34v1's
+# missing WT controls N03/N12/N22) rather than a genuinely empty well.
+DROPPED_WELL_SIGNAL_THRESHOLD = 5
 
 
 def build_wide_experimental_df() -> pd.DataFrame:
@@ -87,6 +96,37 @@ def build_wide_experimental_df() -> pd.DataFrame:
     return exptl
 
 
+def _warn_dropped_wells_with_signal(
+    exptl_data: pd.DataFrame, missing: set[tuple[str, str]]
+) -> None:
+    """Surface dropped wells that contained real algae signal, grouped per plate.
+
+    Wells dropped for lack of an identity entry are usually genuinely empty, but a
+    dropped well with a non-trivial mask area means a real culture is being thrown
+    away because the identity spreadsheet is incomplete for that plate. Those are
+    the cases worth a loud, per-plate warning (e.g. plate 34v1's missing WT
+    controls). If ``mask_area`` is unavailable we cannot make this distinction, so
+    we skip silently — the generic drop warning still fires upstream."""
+    if "mask_area" not in exptl_data.columns:
+        return
+
+    dropped = exptl_data[exptl_data[["plate", "well_id"]].apply(tuple, axis=1).isin(missing)]
+    max_area = dropped.groupby(["plate", "well_id"])["mask_area"].max()
+    with_signal = max_area[max_area >= DROPPED_WELL_SIGNAL_THRESHOLD]
+    if with_signal.empty:
+        return
+
+    n_total = with_signal.index.get_level_values("plate").nunique()
+    logger.warning(
+        f"{len(with_signal)} dropped wells across {n_total} plate(s) had algae signal "
+        f"(mask_area >= {DROPPED_WELL_SIGNAL_THRESHOLD}) but no identity entry — likely "
+        f"a gap in the identity spreadsheet:"
+    )
+    for plate, area_by_well in with_signal.groupby(level="plate"):
+        wells = sorted(area_by_well.index.get_level_values("well_id"))
+        logger.warning(f"  {plate}: {len(wells)} wells dropped despite signal: {wells}")
+
+
 def merge_identity_and_experimental_dfs(
     exptl_data: pd.DataFrame, identity_df: pd.DataFrame
 ) -> pd.DataFrame:
@@ -125,6 +165,7 @@ def merge_identity_and_experimental_dfs(
             f"{len(missing)} (plate, well) combos in experimental data have no identity entry "
             f"and will be dropped: {sorted(missing)}"
         )
+        _warn_dropped_wells_with_signal(exptl_data, missing)
         exptl_data = exptl_data[
             ~exptl_data[["plate", "well_id"]].apply(tuple, axis=1).isin(missing)
         ]
@@ -171,6 +212,33 @@ def add_contamination_column(total_df: pd.DataFrame, contamination_df: pd.DataFr
     return merged
 
 
+def apply_plate_relabel_overrides(df: pd.DataFrame) -> pd.DataFrame:
+    """Rewrite the ``plate`` column for manually-flagged (plate, start_date) pairs.
+
+    Applied after the identity, mutations, and contamination merges so each row's
+    biological identity is resolved using its original plate label, then the
+    plate label is rewritten. Logs a warning if an override targets a
+    (plate, start_date) pair not present in the data."""
+    if not PLATE_RELABEL_OVERRIDES:
+        return df
+
+    start_date_iso = pd.to_datetime(df["start_date"]).dt.strftime("%Y-%m-%d")
+    for (old_plate, old_date), new_plate in PLATE_RELABEL_OVERRIDES.items():
+        mask = (df["plate"] == old_plate) & (start_date_iso == old_date)
+        n = int(mask.sum())
+        if n == 0:
+            logger.warning(
+                f"Plate relabel override not applied: no rows match "
+                f"(plate={old_plate!r}, start_date={old_date}) -> {new_plate!r}"
+            )
+            continue
+        df.loc[mask, "plate"] = new_plate
+        logger.info(
+            f"Relabelled {n} rows: plate {old_plate!r} on {old_date} -> {new_plate!r}"
+        )
+    return df
+
+
 def main():
     import datetime
 
@@ -195,6 +263,8 @@ def main():
 
     contamination_df = construct_contamination_dataframe()
     total_df = add_contamination_column(total_df, contamination_df)
+
+    total_df = apply_plate_relabel_overrides(total_df)
 
     logger.info("Running sanity checks...")
     final_df_sanity_checks(total_df)

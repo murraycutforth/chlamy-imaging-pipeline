@@ -24,6 +24,18 @@ def get_time_regime_to_valid_frame_counts() -> dict[str, set[int]]:
     }
 
 
+# Manual plate-label overrides applied after the identity-sheet merge.
+# Maps (current_plate, start_date_iso) -> new_plate_label. The identity merge runs
+# first so the original label's well-identity correspondence is used; the plate
+# column is then rewritten. Per Adrien (email, May 2026): the two 30v3 runs from
+# 2024-11-25 and 2024-11-26 were physically 30v1 replicates loaded with the 30v3
+# pattern by mistake.
+PLATE_RELABEL_OVERRIDES: dict[tuple[str, str], str] = {
+    ("30v3", "2024-11-25"): "30v1",
+    ("30v3", "2024-11-26"): "30v1",
+}
+
+
 def get_time_regime_to_expected_intervals() -> dict[str, set[tuple]]:
     """For each time regime, we have a set of expected time intervals between measurements.
     The intervals are in seconds, found via painful empirical observation.

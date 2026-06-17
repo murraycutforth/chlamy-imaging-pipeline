@@ -13,10 +13,15 @@ from chlamy_impi.paths import get_csv_filename
 
 _DB_PATH = get_csv_filename()
 
-# Plates documented in the Stage 2b report section as present in the
-# experimental data but absent from the identity spreadsheet, and therefore
-# excluded from the final database.
-_PLATES_EXCLUDED_NO_IDENTITY = {"34v3", "35"}
+# Plates present in the experimental data but absent from the identity
+# spreadsheet, and therefore excluded from the final database.
+#
+# Previously held {"34v3", "35"}: 34v3's identity is now recovered by the
+# "New Location.4" reconstruction fallback in construct_identity_df.py, and the
+# misnamed bare "35" raw files were renamed to 35v1/v2/v3 (see
+# reports/identity_and_raw_data_issues_2026-04-28.md). Both are now correctly
+# present, so there are no longer any plates excluded for lack of identity.
+_PLATES_EXCLUDED_NO_IDENTITY: set[str] = set()
 
 
 @unittest.skipUnless(_DB_PATH.exists(), "Real database file not found — run the pipeline first")

@@ -41,7 +41,28 @@ def construct_identity_dataframe(mutation_df: pd.DataFrame, conf_threshold: int 
     # In the old spreadsheet, Location was e.g. A10, and New location was e.g. Plate 01. These have been mapped to the
     # columns below.
     # The new spreadsheet has some null values for "New Location" and "New Location.4" which we need to drop
-    df = df.dropna(subset=["New Location", "New Location.4"])
+    df = df.dropna(subset=["New Location"])
+
+    # Fallback: some plates (e.g. Plate 34v2, Plate 34v3) have a null "New Location.4"
+    # (concatenated well_id) but have the row letter in "New Location.3" and column number
+    # in "New Location.1". Reconstruct the well_id from those before dropping nulls.
+    recoverable = (
+        df["New Location.4"].isna()
+        & df["New Location.1"].notna()
+        & df["New Location.3"].notna()
+    )
+    n_recovered = int(recoverable.sum())
+    if n_recovered > 0:
+        df.loc[recoverable, "New Location.4"] = df.loc[recoverable].apply(
+            lambda r: f"{r['New Location.3']}{int(r['New Location.1']):02d}",
+            axis=1,
+        )
+        logger.info(
+            f"Reconstructed {n_recovered} well_ids from row letter + column number "
+            f"where 'New Location.4' was null"
+        )
+
+    df = df.dropna(subset=["New Location.4"])
 
     # Drop the final row which just says "Z-END"
     df = df.iloc[:-1]
