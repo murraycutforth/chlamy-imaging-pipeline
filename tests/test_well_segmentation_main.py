@@ -52,7 +52,7 @@ def mocks(tmp_path):
         "well_segmentation_output_dir_path": patch(f"{MODULE}.well_segmentation_output_dir_path"),
         "parse_name": patch(f"{MODULE}.parse_name"),
         "load_image": patch(f"{MODULE}.load_image"),
-        "segment_multiwell_plate": patch(f"{MODULE}.segment_multiwell_plate"),
+        "segment_with_dedup": patch(f"{MODULE}.segment_with_dedup"),
         "assert_expected_shape": patch(f"{MODULE}.assert_expected_shape"),
         "save_img_array": patch(f"{MODULE}.save_img_array"),
         "get_database_output_dir": patch(f"{MODULE}.get_database_output_dir"),
@@ -71,7 +71,7 @@ def mocks(tmp_path):
     m["find_all_cleaned_tif_images"].return_value = [fake_file]
     m["parse_name"].return_value = ("7", "M6", "30s-30s")
     m["load_image"].return_value = fake_tif.copy()
-    m["segment_multiwell_plate"].return_value = (
+    m["segment_with_dedup"].return_value = (
         fake_img_array, None, list(range(17)), list(range(25))
     )
     m["get_database_output_dir"].return_value = tmp_path
@@ -137,7 +137,7 @@ class TestMain:
 
     def test_successful_processing_calls_segmentation(self, mocks):
         main()
-        mocks["segment_multiwell_plate"].assert_called_once()
+        mocks["segment_with_dedup"].assert_called_once()
 
     def test_successful_processing_calls_save(self, mocks):
         main()
@@ -166,17 +166,17 @@ class TestMain:
     # --- error handling ---
 
     def test_exception_does_not_crash_main(self, mocks):
-        mocks["segment_multiwell_plate"].side_effect = RuntimeError("segmentation failed")
+        mocks["segment_with_dedup"].side_effect = RuntimeError("segmentation failed")
         main()  # must not raise
 
     def test_failed_file_has_status_zero_in_csv(self, mocks, tmp_path):
-        mocks["segment_multiwell_plate"].side_effect = RuntimeError("segmentation failed")
+        mocks["segment_with_dedup"].side_effect = RuntimeError("segmentation failed")
         main()
         df = pd.read_csv(tmp_path / "results.csv")
         assert df["status"].iloc[0] == 0
 
     def test_failed_file_error_written_to_txt(self, mocks, tmp_path):
-        mocks["segment_multiwell_plate"].side_effect = RuntimeError("segmentation failed")
+        mocks["segment_with_dedup"].side_effect = RuntimeError("segmentation failed")
         main()
         errors = (tmp_path / "well_segmentation_errors.txt").read_text()
         assert "segmentation failed" in errors
@@ -222,7 +222,7 @@ class TestMain:
                 raise RuntimeError("second file fails")
             return mocks["_fake_img_array"], None, list(range(17)), list(range(25))
 
-        mocks["segment_multiwell_plate"].side_effect = segment_side_effect
+        mocks["segment_with_dedup"].side_effect = segment_side_effect
         main()
 
         df = pd.read_csv(tmp_path / "results.csv")

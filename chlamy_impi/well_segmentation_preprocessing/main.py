@@ -11,7 +11,7 @@ import logging
 import numpy as np
 from segment_multiwell_plate.segment_multiwell_plate import _correct_rotations_l1nn
 from skimage import io
-from segment_multiwell_plate import segment_multiwell_plate, find_well_centres
+from segment_multiwell_plate import find_well_centres
 from tqdm import tqdm
 import pandas as pd
 
@@ -21,6 +21,7 @@ from chlamy_impi.lib.visualize_well_segmentation import visualise_channels, visu
 from chlamy_impi.paths import find_all_cleaned_tif_images, well_segmentation_output_dir_path, npy_img_array_path, \
     validate_stage1_inputs, well_segmentation_visualisation_dir_path, well_segmentation_histogram_dir_path, \
     get_well_segmentation_processing_results_df_filename, get_database_output_dir, well_segmentation_mosaic_path
+from chlamy_impi.well_segmentation_preprocessing.segmentation import segment_with_dedup
 from chlamy_impi.well_segmentation_preprocessing.well_segmentation_assertions import assert_expected_shape
 
 logger = logging.getLogger(__name__)
@@ -113,11 +114,11 @@ def main():
                 assert np.std(frame) > 1e-6, f"Image {filename} is all black"
 
             # Note - if these parameters need to be tuned, see test_rotation_correction.py
-            img_array, well_coords, i_vals, j_vals = segment_multiwell_plate(
+            img_array, well_coords, i_vals, j_vals = segment_with_dedup(
                 tif,
                 peak_finder_kwargs={"peak_prominence": 1 / 25, "filter_threshold": 0.2, "width": 2},
                 blob_log_kwargs={"threshold": 0.12, "min_sigma": 1, "max_sigma": 2, "exclude_border": 10},
-                output_full=True,
+                plate_num=plate_num,
             )
 
             if OUTPUT_VISUALISATIONS:
