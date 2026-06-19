@@ -64,8 +64,12 @@ def construct_identity_dataframe(mutation_df: pd.DataFrame, conf_threshold: int 
 
     df = df.dropna(subset=["New Location.4"])
 
-    # Drop the final row which just says "Z-END"
-    df = df.iloc[:-1]
+    # Older spreadsheet versions ended with a sentinel row that "just says Z-END".
+    # Newer versions may omit it (or have real data rows appended after it), so only
+    # drop the final row when it is actually the Z-END sentinel — otherwise an
+    # unconditional iloc[:-1] silently discards a legitimate trailing well.
+    if df.iloc[-1].astype(str).str.contains("Z-END", case=False).any():
+        df = df.iloc[:-1]
 
     # Map all values of "Plate 1" to "Plate 01" in the "New Location" column
     df["New Location"] = df["New Location"].apply(
